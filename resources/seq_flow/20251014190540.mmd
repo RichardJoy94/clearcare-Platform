@@ -1,0 +1,16 @@
+
+sequenceDiagram
+    participant A as App
+    participant T as Tenant
+    participant U as User
+    participant VS as ValidationService
+    participant Auth as Auth
+    A->>T: create_app()
+    T->>U: __init__(id, username, password_hash)
+    U->>U: set_password(password)
+    A->>Auth: login(username, password)
+    Auth->>U: check_password(password)
+    U-->>Auth: return True/False
+    Auth-->>A: return login status
+    A->>VS: validate_data(data)
+    VS-->>A: return validation result
