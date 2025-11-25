@@ -1,0 +1,129 @@
+# ClearCare Platform - Development Docker Compose
+
+services:
+  # PostgreSQL Database
+  db:
+    image: postgres:15-alpine
+    container_name: clearcare-db
+    environment:
+      POSTGRES_DB: clearcare
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./infra/db/init.sql:/docker-entrypoint-initdb.d/10-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # MinIO (S3-compatible storage)
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    ports:
+      - "9000:9000"   # S3 API
+      - "9001:9001"   # Web console
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:9000/minio/health/live || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # FastAPI Backend
+  api:
+    build:
+      context: ./api
+      dockerfile: Dockerfile
+    container_name: clearcare-api
+    env_file:
+      - ./api/.env
+    environment:
+      # Application
+      DEBUG: ${DEBUG:-true}
+      SECRET_KEY: ${SECRET_KEY:-dev-secret-key-change-in-production}
+      AUTH_PROVIDER: auth0
+      
+      # Database
+      DATABASE_URL: postgresql+psycopg://app_owner:dev_owner@db:5432/clearcare
+      DATABASE_URL_MIGRATIONS: postgresql+psycopg://app_owner:dev_owner@db:5432/clearcare
+      DB_APP_ROLE: app_role
+      DB_OWNER_ROLE: app_owner
+      
+      # Auth0 (use explicit values to ensure they match frontend)
+      AUTH0_DOMAIN: dev-ab8dk3wxcfj2hw5d.us.auth0.com
+      AUTH0_AUDIENCE: https://clearcare-api
+      AUTH0_ALGORITHMS: '["RS256"]'
+      AUTH0_ISSUER: https://dev-ab8dk3wxcfj2hw5d.us.auth0.com/
+      AUTH0_ISSUER_BASE_URL: https://dev-ab8dk3wxcfj2hw5d.us.auth0.com/
+      AUTH0_CLIENT_ID: 2qMdYY1KnaeCgjEGZp73zAgwDTgbxO5c
+      AUTH0_CLIENT_SECRET: ""
+      JWT_ALG: ${JWT_ALG}
+      DEV_BYPASS_AUTH: "false"
+      
+      # S3 Provider (MinIO for local development)
+      S3_PROVIDER: MINIO
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_ACCESS_KEY: minioadmin
+      MINIO_SECRET_KEY: minioadmin
+      MINIO_BUCKET: clearcare-uploads
+      
+      # CORS
+      CORS_ALLOWED_ORIGINS: http://localhost:3000,http://localhost:3001
+      
+      # Upload Limits
+      MAX_UPLOAD_SIZE_MB: 50
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      minio:
+        condition: service_started
+    volumes:
+      - ./api:/app
+    command: >
+      sh -c "alembic upgrade heads || echo 'alembic skipped'; \
+             uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
+
+  # Next.js Frontend
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      target: deps  # Use deps stage for dev
+    container_name: clearcare-frontend
+    env_file:
+      - ./api/.env
+    environment:
+      NEXT_PUBLIC_AUTH_PROVIDER: auth0
+      NEXT_PUBLIC_API_BASE_URL: http://localhost:8000
+      NEXT_PUBLIC_AUTH_AUDIENCE: https://clearcare-api
+      # Explicitly set Auth0 values (don't rely on env var substitution which may have wrong values)
+      # NOTE: Client ID must match exactly what's shown in Auth0 Dashboard → Applications → Settings
+      # New application created: clearcare-web-dev
+      # Client ID: 2qMdYY1KnaeCgjEGZp73zAgwDTgbxO5c
+      NEXT_PUBLIC_AUTH0_DOMAIN: dev-ab8dk3wxcfj2hw5d.us.auth0.com
+      NEXT_PUBLIC_AUTH0_CLIENT_ID: 2qMdYY1KnaeCgjEGZp73zAgwDTgbxO5c
+      NEXT_PUBLIC_AUTH0_AUDIENCE: https://clearcare-api
+      NEXT_PUBLIC_AUTH0_REDIRECT_URI: http://localhost:3000/
+    ports:
+      - "3000:3000"
+    depends_on:
+      - api
+    volumes:
+      - ./frontend:/app
+    command: sh -c "npm install && npm run dev"
+
+volumes:
+  postgres_data:
+  minio_data:
+

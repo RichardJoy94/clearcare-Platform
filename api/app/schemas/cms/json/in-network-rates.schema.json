@@ -1,0 +1,61 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "CMS In-Network Rates Schema",
+  "type": "object",
+  "required": ["provider_references", "in_network"],
+  "properties": {
+    "provider_references": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["provider_group_id"],
+        "properties": {
+          "provider_group_id": {"type": "integer"},
+          "location": {
+            "type": "object",
+            "properties": {
+              "address": {"type": "string"},
+              "city": {"type": "string"},
+              "state": {"type": "string"},
+              "zip": {"type": "string"}
+            }
+          }
+        }
+      }
+    },
+    "in_network": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["negotiated_rates"],
+        "properties": {
+          "negotiated_rates": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["negotiated_prices"],
+              "properties": {
+                "negotiated_prices": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["negotiated_rate"],
+                    "properties": {
+                      "negotiated_rate": {"type": "number"},
+                      "billing_code": {"type": "string"},
+                      "billing_code_type": {"type": "string"},
+                      "expiration_date": {"type": "string"}
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "billing_code": {"type": "string"},
+          "billing_code_type": {"type": "string"},
+          "description": {"type": "string"}
+        }
+      }
+    }
+  }
+}
